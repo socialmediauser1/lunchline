@@ -12,10 +12,13 @@ resource "aws_lb_target_group" "app" {
   vpc_id               = aws_vpc.main.id
   deregistration_delay = 15
 
-  # /readyz checks the database too, so an instance that cannot reach it stops getting traffic.
+  # /healthz (liveness), not /readyz: the ASG uses this same check to decide which
+  # instances to *replace*. With /readyz a database outage marked every app instance
+  # unhealthy and the ASG terminated healthy servers (DB drill, 2 Dec). All instances
+  # share one database, so routing around a "not ready" instance gains nothing here.
   # 5 s interval x 2 failures: a dead instance is out of rotation in about 10 seconds.
   health_check {
-    path                = "/readyz"
+    path                = "/healthz"
     matcher             = "200"
     interval            = 5
     timeout             = 3
