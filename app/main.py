@@ -6,9 +6,13 @@ Everything environment-specific comes from environment variables (see app/config
 
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
+import psycopg
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from psycopg_pool import PoolTimeout
 
 from app import db
 from app.config import settings
@@ -44,6 +48,19 @@ async def served_by(request: Request, call_next):
     return response
 
 
+@app.exception_handler(PoolTimeout)
+@app.exception_handler(psycopg.OperationalError)
+async def database_unavailable(_: Request, exc: Exception):
+    # Without this a database outage surfaced as a bare 500 after a 5 s hang.
+    # 503 + Retry-After tells clients (and people) it is temporary.
+    log.error("database unavailable: %s", exc)
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "orders are temporarily unavailable, please try again in a moment"},
+        headers={"Retry-After": "5", "X-Served-By": settings.instance_name},
+    )
+
+
 @app.get("/healthz")
 def healthz():
     """Liveness: the process is up and serving HTTP. Does not touch the database."""
@@ -73,7 +90,11 @@ def place_order(order: OrderIn, response: Response):
         raise HTTPException(status_code=422, detail=f"'{order.item}' is not on today's menu")
     if order.pickup_slot not in settings.pickup_slots:
         raise HTTPException(status_code=422, detail=f"'{order.pickup_slot}' is not a pickup slot")
-    created = db.insert_order(order)
+    try:
+        created = db.insert_order(order, settings.slot_capacity)
+    except db.SlotFull:
+        detail = f"pickup slot {order.pickup_slot} is full, choose another"
+        raise HTTPException(status_code=409, detail=detail) from None
     log.info("order placed id=%s item=%s slot=%s", created.id, created.item, created.pickup_slot)
     response.headers["Location"] = f"/api/orders/{created.id}"
     return created
@@ -85,3 +106,7 @@ def get_order(order_id: int):
     if found is None:
         raise HTTPException(status_code=404, detail=f"order {order_id} not found")
     return found
+
+
+# The order page and live backend view. Mounted last so the API routes above win.
+app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="static")

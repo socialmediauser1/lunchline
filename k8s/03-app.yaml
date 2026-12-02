@@ -22,14 +22,20 @@ spec:
       labels:
         app: lunchline
     spec:
-      # Put replicas on different nodes, otherwise one node failure could take them all.
+      # One replica per node, enforced: with ScheduleAnyway a rollout left two pods on one
+      # node and none on another. nodeTaintsPolicy: Honor leaves a cordoned (draining)
+      # node out of the count, so evicted pods can still be placed during a drain.
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
-          whenUnsatisfiable: ScheduleAnyway
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
           labelSelector:
             matchLabels:
               app: lunchline
+          # Count only pods of the same revision; otherwise the old ReplicaSet's pods,
+          # about to be deleted, push the new ones onto the same node during a rollout.
+          matchLabelKeys: ["pod-template-hash"]
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -66,11 +72,20 @@ spec:
             periodSeconds: 5
             timeoutSeconds: 3
             failureThreshold: 2
-          # See docs/writeup: measured ~2m CPU / ~55Mi idle. Requests reserve that plus
-          # headroom for the lunch-time burst; limits stop one pod from starving its node.
+          # Measured (kubectl top): 41-43Mi at all loads; ~100m CPU per pod at 174 req/s
+          # over 3 pods (16 concurrent clients). Requests = what a pod needs at a normal
+          # lunch peak (memory x2 for headroom); limits ~5-6x that, so a runaway pod is
+          # throttled / OOM-killed before it starves its node.
           resources:
             requests: { cpu: 50m, memory: 96Mi }
             limits: { cpu: 500m, memory: 256Mi }
+          # Keep serving for 5 s after the pod is marked for deletion: endpoint removal
+          # reaches every node's kube-proxy asynchronously, and without this pause the
+          # drain drill lost a request that was routed to a pod already shutting down.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

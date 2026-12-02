@@ -24,7 +24,7 @@ _schema_ready = False
 def open_pool() -> None:
     global _pool
     # wait=False: start serving /healthz even while the database is still down.
-    _pool = ConnectionPool(settings.conninfo, min_size=1, max_size=5, timeout=5, open=False)
+    _pool = ConnectionPool(settings.conninfo, min_size=1, max_size=5, timeout=3, open=False)
     _pool.open(wait=False)
 
 
@@ -47,9 +47,22 @@ def ping() -> None:
         conn.execute("SELECT 1")
 
 
-def insert_order(order: OrderIn) -> Order:
+class SlotFull(Exception):
+    pass
+
+
+def insert_order(order: OrderIn, slot_capacity: int) -> Order:
     ensure_schema()
     with _pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+        # Serialise orders for the same slot (across all app instances) so two
+        # concurrent requests cannot both take the last place.
+        cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (order.pickup_slot,))
+        cur.execute(
+            "SELECT count(*) AS taken FROM orders WHERE pickup_slot = %s AND created_at::date = current_date",
+            (order.pickup_slot,),
+        )
+        if cur.fetchone()["taken"] >= slot_capacity:
+            raise SlotFull(order.pickup_slot)
         cur.execute(
             "INSERT INTO orders (student_id, item, pickup_slot) VALUES (%s, %s, %s) RETURNING *",
             (order.student_id, order.item, order.pickup_slot),
