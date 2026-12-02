@@ -1,14 +1,20 @@
 """API tests. They run against a real PostgreSQL (a service container in CI, compose locally)."""
 
+from dataclasses import replace
+
 import pytest
 from fastapi.testclient import TestClient
 
+from app import db, main
 from app.main import app
 
 
 @pytest.fixture(scope="module")
 def client():
     with TestClient(app) as c:
+        db.ensure_schema()
+        with db._pool.connection() as conn:
+            conn.execute("TRUNCATE orders RESTART IDENTITY")
         yield c
 
 
@@ -55,3 +61,14 @@ def test_pickup_slot_must_exist(client):
 
 def test_unknown_order_is_404(client):
     assert client.get("/api/orders/999999").status_code == 404
+
+
+def test_full_pickup_slot_is_rejected(client, monkeypatch):
+    # The kitchen can only prepare so many meals for one pickup time.
+    monkeypatch.setattr(main, "settings", replace(main.settings, slot_capacity=2))
+    order = {"student_id": "s2024099", "item": "varenyky", "pickup_slot": "13:30"}
+    assert client.post("/api/orders", json=order).status_code == 201
+    assert client.post("/api/orders", json=order).status_code == 201
+    r = client.post("/api/orders", json=order)
+    assert r.status_code == 409
+    assert "13:30" in r.json()["detail"]
