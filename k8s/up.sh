@@ -22,9 +22,11 @@ if ! kubectl -n lunchline get secret lunchline-db >/dev/null 2>&1; then
     --from-literal=DB_PASSWORD="$password"
 fi
 
-kubectl apply -k .
+# Substitute the image before applying, so a fresh cluster does one rollout, not two.
 if [ -n "$IMAGE" ]; then
-  kubectl -n lunchline set image deployment/lunchline app="$IMAGE"
+  kubectl kustomize . | sed "s#ghcr.io/socialmediauser1/lunchline:latest#${IMAGE}#" | kubectl apply -f -
+else
+  kubectl apply -k .
 fi
 kubectl -n lunchline rollout status statefulset/postgres --timeout=180s
 kubectl -n lunchline rollout status deployment/lunchline --timeout=240s

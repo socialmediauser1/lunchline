@@ -22,11 +22,14 @@ spec:
       labels:
         app: lunchline
     spec:
-      # Put replicas on different nodes, otherwise one node failure could take them all.
+      # One replica per node, enforced: with ScheduleAnyway a rollout left two pods on one
+      # node and none on another. nodeTaintsPolicy: Honor leaves a cordoned (draining)
+      # node out of the count, so evicted pods can still be placed during a drain.
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
-          whenUnsatisfiable: ScheduleAnyway
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
           labelSelector:
             matchLabels:
               app: lunchline
