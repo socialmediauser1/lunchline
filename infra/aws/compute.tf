@@ -1,3 +1,5 @@
+data "aws_default_tags" "current" {}
+
 data "aws_ami" "al2023" {
   most_recent = true
   owners      = ["amazon"]
@@ -69,9 +71,14 @@ resource "aws_launch_template" "app" {
     http_put_response_hop_limit = 1
   }
 
-  tag_specifications {
-    resource_type = "instance"
-    tags          = { Name = "${local.name}-app" }
+  # Provider default_tags do not reach instances the ASG launches; without this the
+  # app instances had no Project tag and were missing from per-project cost reports.
+  dynamic "tag_specifications" {
+    for_each = ["instance", "volume"]
+    content {
+      resource_type = tag_specifications.value
+      tags          = merge(data.aws_default_tags.current.tags, { Name = "${local.name}-app" })
+    }
   }
 }
 
