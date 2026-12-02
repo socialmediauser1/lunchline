@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LunchLine — skip the canteen queue</title>
+<style>
+  :root {
+    --paper: #f6f0e4; --ink: #2a2118; --muted: #7a6c5c; --line: #e2d6c2;
+    --beet: #9e2a3a; --beet-dark: #7a1d2b; --dill: #4f7a3a; --card: #fffaf1;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink);
+         font: 16px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px;
+           padding: 18px 32px; border-bottom: 2px solid var(--ink); background: var(--card); }
+  .logo { font-weight: 800; font-size: 26px; letter-spacing: -0.5px; }
+  .logo span { color: var(--beet); }
+  .tag { color: var(--muted); font-size: 14px; }
+  .served { font-family: var(--mono); font-size: 13px; padding: 6px 10px; border: 1px solid var(--line);
+            border-radius: 999px; background: #fff; white-space: nowrap; }
+  .served b { color: var(--beet); }
+  main { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 28px;
+         padding: 28px 32px 40px; max-width: 1280px; margin: 0 auto; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 20px; } }
+  h2 { font-size: 13px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); margin: 0 0 12px; }
+  section { margin-bottom: 26px; }
+  .menu { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+  .dish { border: 2px solid var(--ink); background: var(--card); border-radius: 14px; padding: 14px;
+          cursor: pointer; text-align: left; font: inherit; color: inherit; transition: transform .08s; }
+  .dish:hover { transform: translateY(-2px); }
+  .dish .plate { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center;
+                 font-weight: 800; color: #fff; margin-bottom: 10px; font-size: 18px; }
+  .dish .name { font-weight: 700; text-transform: capitalize; }
+  .dish[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+  .slots { display: flex; flex-wrap: wrap; gap: 8px; }
+  .slot { font-family: var(--mono); border: 1.5px solid var(--ink); background: transparent; color: var(--ink);
+          border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 15px; }
+  .slot[aria-pressed="true"] { background: var(--beet); border-color: var(--beet); color: #fff; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  input { font: inherit; padding: 10px 12px; border: 1.5px solid var(--ink); border-radius: 8px;
+          background: #fff; min-width: 200px; }
+  button.primary { font: inherit; font-weight: 700; padding: 11px 22px; border: 0; border-radius: 8px;
+                   background: var(--beet); color: #fff; cursor: pointer; }
+  button.primary:hover { background: var(--beet-dark); }
+  button.ghost { font: inherit; padding: 10px 16px; border: 1.5px solid var(--ink); border-radius: 8px;
+                 background: transparent; cursor: pointer; }
+  .msg { min-height: 22px; margin-top: 10px; font-size: 14px; }
+  .msg.err { color: var(--beet); font-weight: 600; }
+
+  /* the order ticket */
+  .ticket { position: relative; background: #fff; border: 2px dashed var(--ink); border-radius: 6px;
+            padding: 18px 20px; font-family: var(--mono); display: none; max-width: 420px; }
+  .ticket.show { display: block; animation: drop .35s ease-out; }
+  @keyframes drop { from { transform: translateY(-8px); opacity: 0; } to { transform: none; opacity: 1; } }
+  .ticket .num { font-size: 44px; font-weight: 800; color: var(--beet); line-height: 1; }
+  .ticket .meta { color: var(--muted); font-size: 13px; margin-top: 8px; }
+  .ticket .big { font-size: 18px; margin-top: 8px; }
+
+  /* live backend panel */
+  .live { background: var(--ink); color: var(--paper); border-radius: 16px; padding: 20px; position: sticky; top: 16px; }
+  .live h2 { color: #c9b9a2; }
+  .status { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 700; margin-bottom: 4px; }
+  .dot { width: 14px; height: 14px; border-radius: 50%; background: #6fcf6f; box-shadow: 0 0 0 4px rgba(111,207,111,.2); }
+  .dot.bad { background: #ff6b6b; box-shadow: 0 0 0 4px rgba(255,107,107,.25); animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 9px rgba(255,107,107,0); } }
+  .sub { color: #c9b9a2; font-size: 13px; margin-bottom: 14px; font-family: var(--mono); }
+  .strip { display: grid; grid-template-columns: repeat(120, 1fr); gap: 2px; height: 46px; margin-bottom: 14px; }
+  .strip i { border-radius: 2px; background: #3a3128; }
+  .legend { list-style: none; margin: 0; padding: 0; font-family: var(--mono); font-size: 13px; }
+  .legend li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid #3a3128; }
+  .legend .sw { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+  .legend .n { margin-left: auto; color: #c9b9a2; }
+  .legend .age { color: #8c7d6a; width: 64px; text-align: right; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 14px; }
+  .stats div { background: #3a3128; border-radius: 10px; padding: 10px; }
+  .stats b { display: block; font-size: 22px; font-family: var(--mono); }
+  .stats span { font-size: 12px; color: #c9b9a2; }
+  .live .controls { margin-top: 12px; display: flex; gap: 8px; }
+  .live button { font: inherit; font-size: 13px; background: transparent; color: var(--paper);
+                 border: 1px solid #6a5d4d; border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+  footer { text-align: center; color: var(--muted); font-size: 12px; padding: 0 0 24px; }
+  footer a { color: inherit; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <div class="logo">Lunch<span>Line</span></div>
+    <div class="tag">Order ahead, skip the queue, pick up at your time.</div>
+  </div>
+  <div class="served" title="The backend that served this page">served by <b id="servedBy">…</b></div>
+</header>
+
+<main>
+  <div>
+    <section>
+      <h2>1 · Today's menu</h2>
+      <div class="menu" id="menu"></div>
+    </section>
+    <section>
+      <h2>2 · Pickup time</h2>
+      <div class="slots" id="slots"></div>
+    </section>
+    <section>
+      <h2>3 · Your student ID</h2>
+      <form class="row" id="orderForm">
+        <input id="student" placeholder="e.g. s2024017" pattern="[A-Za-z0-9]{4,20}" required autocomplete="off">
+        <button class="primary" type="submit">Place order</button>
+      </form>
+      <div class="msg" id="orderMsg"></div>
+      <div class="ticket" id="ticket"></div>
+    </section>
+    <section>
+      <h2>Check an order</h2>
+      <form class="row" id="lookupForm">
+        <input id="lookupId" type="number" min="1" placeholder="order number" required>
+        <button class="ghost" type="submit">Look up</button>
+      </form>
+      <div class="msg" id="lookupMsg"></div>
+    </section>
+  </div>
+
+  <aside class="live" aria-live="polite">
+    <h2>Live backend view</h2>
+    <div class="status"><span class="dot" id="dot"></span><span id="statusText">Connecting…</span></div>
+    <div class="sub" id="statusSub">GET /healthz every 250 ms</div>
+    <div class="strip" id="strip"></div>
+    <ul class="legend" id="legend"></ul>
+    <div class="stats">
+      <div><b id="sOk">0</b><span>answered</span></div>
+      <div><b id="sFail">0</b><span>failed</span></div>
+      <div><b id="sGap">0.0s</b><span>longest gap</span></div>
+    </div>
+    <div class="controls">
+      <button id="pause" type="button">Pause</button>
+      <button id="reset" type="button">Reset</button>
+    </div>
+  </aside>
+</main>
+<footer>LunchLine · SDT 316 final project · <a href="/docs">API docs</a></footer>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const PALETTE = ["#6fcf6f", "#5fb4ff", "#ffc857", "#c792ea", "#4dd0c6", "#ff9e64"];
+const PLATE = ["#9e2a3a", "#4f7a3a", "#c27b1a", "#3d6fb6", "#7a5ccf", "#1f9aa5"];
+let chosenItem = null, chosenSlot = null;
+
+function pick(container, button, value, set) {
+  container.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", "false"));
+  button.setAttribute("aria-pressed", "true");
+  set(value);
+}
+
+async function loadMenu() {
+  const r = await fetch("/api/menu");
+  $("servedBy").textContent = r.headers.get("X-Served-By") || "?";
+  const { items, pickup_slots } = await r.json();
+  items.forEach((item, i) => {
+    const b = document.createElement("button");
+    b.className = "dish"; b.type = "button"; b.setAttribute("aria-pressed", "false");
+    b.innerHTML = `<div class="plate" style="background:${PLATE[i % PLATE.length]}">${item[0].toUpperCase()}</div>
+                   <div class="name">${item.replace(/-/g, " ")}</div>`;
+    b.onclick = () => pick($("menu"), b, item, (v) => (chosenItem = v));
+    $("menu").append(b);
+  });
+  pickup_slots.forEach((slot) => {
+    const b = document.createElement("button");
+    b.className = "slot"; b.type = "button"; b.textContent = slot; b.setAttribute("aria-pressed", "false");
+    b.onclick = () => pick($("slots"), b, slot, (v) => (chosenSlot = v));
+    $("slots").append(b);
+  });
+}
+
+function showError(el, body, status) {
+  const detail = body && body.detail;
+  const text = Array.isArray(detail) ? detail.map((d) => d.msg).join("; ") : detail || `HTTP ${status}`;
+  el.className = "msg err"; el.textContent = text;
+}
+
+$("orderForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const msg = $("orderMsg");
+  if (!chosenItem || !chosenSlot) { msg.className = "msg err"; msg.textContent = "Pick a dish and a pickup time first."; return; }
+  msg.className = "msg"; msg.textContent = "Sending…";
+  const r = await fetch("/api/orders", { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ student_id: $("student").value, item: chosenItem, pickup_slot: chosenSlot }) });
+  const body = await r.json().catch(() => null);
+  if (r.status !== 201) { $("ticket").classList.remove("show"); return showError(msg, body, r.status); }
+  msg.textContent = "";
+  const t = $("ticket");
+  t.innerHTML = `<div class="meta">ORDER</div><div class="num">#${body.id}</div>
+    <div class="big">${body.item.replace(/-/g, " ")} · ${body.pickup_slot}</div>
+    <div class="meta">${body.student_id} · ${new Date(body.created_at).toLocaleTimeString()} · ${body.status}</div>
+    <div class="meta">taken by ${r.headers.get("X-Served-By") || "?"}</div>`;
+  t.classList.remove("show"); void t.offsetWidth; t.classList.add("show");
+  $("lookupId").value = body.id;
+};
+
+$("lookupForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const msg = $("lookupMsg");
+  const r = await fetch(`/api/orders/${$("lookupId").value}`);
+  const body = await r.json().catch(() => null);
+  if (!r.ok) return showError(msg, body, r.status);
+  msg.className = "msg";
+  msg.textContent = `#${body.id}: ${body.item.replace(/-/g, " ")} at ${body.pickup_slot} for ${body.student_id} — ${body.status}` +
+                    ` (answered by ${r.headers.get("X-Served-By")})`;
+};
+
+/* ---- live backend view: which instance answers, and how long the gaps are ---- */
+const N = 120, INTERVAL = 250;
+const strip = $("strip");
+for (let i = 0; i < N; i++) strip.append(document.createElement("i"));
+let history = [], backends = new Map(), ok = 0, fail = 0, lastOk = null, longestGap = 0, paused = false;
+
+function colorFor(name) {
+  if (!backends.has(name)) backends.set(name, { color: PALETTE[backends.size % PALETTE.length], n: 0, last: 0 });
+  return backends.get(name).color;
+}
+
+async function tick() {
+  if (paused) return;
+  const started = performance.now();
+  let entry;
+  try {
+    const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 2000);
+    const r = await fetch(`/healthz?t=${Date.now()}`, { cache: "no-store", signal: ctl.signal });
+    clearTimeout(timer);
+    const who = r.headers.get("X-Served-By") || "?";
+    entry = r.ok ? { ok: true, who } : { ok: false, code: r.status };
+  } catch { entry = { ok: false, code: "no answer" }; }
+  const now = performance.now();
+  if (entry.ok) {
+    ok++;
+    if (lastOk !== null) longestGap = Math.max(longestGap, (now - lastOk) / 1000);
+    lastOk = now;
+    const b = backends.get(entry.who) || (colorFor(entry.who), backends.get(entry.who));
+    b.n++; b.last = Date.now();
+  } else fail++;
+  entry.ms = Math.round(now - started);
+  history.push(entry); if (history.length > N) history.shift();
+  render(entry);
+}
+
+function render(latest) {
+  const cells = strip.children;
+  for (let i = 0; i < N; i++) {
+    const h = history[i - (N - history.length)];
+    cells[i].style.background = !h ? "#3a3128" : h.ok ? colorFor(h.who) : "#ff6b6b";
+  }
+  const sinceOk = lastOk === null ? Infinity : (performance.now() - lastOk) / 1000;
+  const down = !latest.ok;
+  $("dot").className = down ? "dot bad" : "dot";
+  const recent = history.slice(-40).filter((h) => h.ok);
+  const active = new Set(recent.map((h) => h.who));
+  $("statusText").textContent = down ? `No answer for ${sinceOk.toFixed(1)} s` :
+    `Serving · ${active.size} backend${active.size === 1 ? "" : "s"} answering`;
+  $("statusSub").textContent = down ? `last error: ${latest.code}` : `last answer ${latest.ms} ms from ${latest.who}`;
+  $("sOk").textContent = ok; $("sFail").textContent = fail; $("sGap").textContent = `${longestGap.toFixed(1)}s`;
+  $("legend").innerHTML = [...backends.entries()].map(([name, b]) => {
+    const age = (Date.now() - b.last) / 1000;
+    return `<li style="opacity:${age > 5 ? 0.45 : 1}"><span class="sw" style="background:${b.color}"></span>${name}` +
+           `<span class="n">${b.n}</span><span class="age">${age > 5 ? `${Math.round(age)}s ago` : "live"}</span></li>`;
+  }).join("");
+}
+
+$("pause").onclick = () => { paused = !paused; $("pause").textContent = paused ? "Resume" : "Pause"; };
+$("reset").onclick = () => { history = []; backends = new Map(); ok = fail = 0; lastOk = null; longestGap = 0; };
+async function loop() {
+  const started = performance.now();
+  await tick();
+  setTimeout(loop, Math.max(0, INTERVAL - (performance.now() - started)));
+}
+loadMenu();
+loop();
+</script>
+</body>
+</html>

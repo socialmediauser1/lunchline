@@ -54,13 +54,14 @@ resource "aws_launch_template" "app" {
   vpc_security_group_ids = [aws_security_group.app.id]
 
   user_data = base64encode(templatefile("${path.module}/templates/app-user-data.sh.tftpl", {
-    image        = var.image
-    db_host      = aws_instance.db.private_ip
-    db_name      = var.project
-    db_user      = var.project
-    db_password  = random_password.db.result
-    menu_items   = var.menu_items
-    pickup_slots = var.pickup_slots
+    image         = var.image
+    db_host       = aws_instance.db.private_ip
+    db_name       = var.project
+    db_user       = var.project
+    db_password   = random_password.db.result
+    menu_items    = var.menu_items
+    pickup_slots  = var.pickup_slots
+    slot_capacity = var.slot_capacity
   }))
 
   metadata_options {
