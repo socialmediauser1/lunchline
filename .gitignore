@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+reports/
+
+# Local configuration and secrets
+.env
+docker-compose.override.yml
+k8s/secret.yaml
+
+# Terraform: state and tfvars hold the generated DB password and account details
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+*.tfplan
+crash.log
