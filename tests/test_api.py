@@ -31,6 +31,13 @@ def test_readyz_when_database_is_up(client):
     assert r.json()["status"] == "ready"
 
 
+def test_order_page_is_served(client):
+    r = client.get("/")
+    assert r.status_code == 200
+    assert "LunchLine" in r.text
+    assert "X-Served-By" in r.headers
+
+
 def test_menu_lists_items_and_slots(client):
     body = client.get("/api/menu").json()
     assert "borscht" in body["items"]

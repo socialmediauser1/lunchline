@@ -6,9 +6,11 @@ Everything environment-specific comes from environment variables (see app/config
 
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app import db
 from app.config import settings
@@ -89,3 +91,7 @@ def get_order(order_id: int):
     if found is None:
         raise HTTPException(status_code=404, detail=f"order {order_id} not found")
     return found
+
+
+# The order page and live backend view. Mounted last so the API routes above win.
+app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="static")
