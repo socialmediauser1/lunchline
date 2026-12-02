@@ -33,6 +33,9 @@ spec:
           labelSelector:
             matchLabels:
               app: lunchline
+          # Count only pods of the same revision; otherwise the old ReplicaSet's pods,
+          # about to be deleted, push the new ones onto the same node during a rollout.
+          matchLabelKeys: ["pod-template-hash"]
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
