@@ -49,9 +49,9 @@ kubectl -n lunchline rollout undo deployment/lunchline --to-revision=<n>
 
 1. **Are any backends healthy?**
    - AWS: `aws elbv2 describe-target-health --target-group-arn $(terraform output -raw target_group_arn)`.
-     All `unhealthy` with reason `Target.ResponseCodeMismatch` = `/readyz` returns 503 →
-     the app cannot reach the database, go to check 2. `Target.Timeout` = the container
-     is not running → check 3.
+     The ALB checks `/healthz`, which does not use the database, so `unhealthy` means the
+     container itself is down or hung → check 3. All targets `healthy` but orders fail with
+     503 → the app cannot reach the database → check 2.
    - Kubernetes: `kubectl -n lunchline get pods -o wide` and `kubectl -n lunchline get endpoints lunchline`.
      Pods `Running` but `0/1` ready = readiness failing (database); `CrashLoopBackOff` = check 3.
 2. **Is the database up?** It is the single point of failure.
@@ -67,9 +67,25 @@ kubectl -n lunchline rollout undo deployment/lunchline --to-revision=<n>
 
 ## Failover drills (what the demo shows)
 
-- **AWS:** `while true; do curl -s -o /dev/null -w "%{http_code} " -D - $URL/healthz | grep -i served-by; sleep 0.5; done`
-  then terminate one app instance: `aws ec2 terminate-instances --instance-ids <id>`.
-  Traffic shifts to the other AZ; the ASG launches a replacement within minutes.
-- **Kubernetes:** run a request loop from inside the cluster, then
-  `kubectl drain lunchline-m02 --ignore-daemonsets --delete-emptydir-data`; afterwards
-  `kubectl uncordon lunchline-m02`.
+Open `/` in a browser: the live backend view shows every answer coloured by backend.
+For numbers, run the probe (in Git Bash prefix with `MSYS_NO_PATHCONV=1`, or `--path`
+gets rewritten into a Windows path):
+
+```bash
+python tools/failover_probe.py "$URL" --duration 120 --csv drill.csv
+python tools/failover_chart.py drill.csv drill.svg --title "..." --event "HH:MM:SS=what I did"
+```
+
+- **AWS, unplanned:** `aws ec2 terminate-instances --instance-ids <app id>` — expect ~7 s
+  of intermittent 502s while the ALB health check (5 s x 2) notices, then the other AZ
+  carries everything; the ASG has a replacement serving in ~1.5 min.
+- **AWS, planned:** `aws autoscaling terminate-instance-in-auto-scaling-group
+  --instance-id <id> --no-should-decrement-desired-capacity` — deregisters first, 0 errors.
+- **Kubernetes, planned:** probe from inside the cluster
+  (`kubectl -n lunchline run probe --image=python:3.13-alpine ...`), then
+  `kubectl drain lunchline-m02 --ignore-daemonsets --delete-emptydir-data`;
+  afterwards `kubectl uncordon lunchline-m02` and `kubectl -n lunchline rollout restart
+  deployment/lunchline` to spread the pods out again.
+- **Kubernetes, crash:** `docker stop lunchline-m03` — about a third of requests time
+  out for ~50 s until the node is marked NotReady. Bring it back with
+  `minikube node delete m03 -p lunchline && minikube node add -p lunchline`.

@@ -15,9 +15,10 @@ app (3 endpoints, 1 table) with the infrastructure it would need in the real wor
 
 | Method | Path | Result |
 |---|---|---|
+| GET | `/` | order page with a **live backend view** (which instance answers, gaps, failures) |
 | GET | `/api/menu` | today's dishes and pickup slots |
 | POST | `/api/orders` | `{"student_id":"s2024017","item":"borscht","pickup_slot":"12:30"}` → 201; 422 unknown dish/slot; 409 slot full |
-| GET | `/api/orders/{id}` | the order, or 404 |
+| GET | `/api/orders/{id}` | the order, or 404 (503 + `Retry-After` while the database is down) |
 | GET | `/healthz` | liveness — process is up (never touches the DB) |
 | GET | `/readyz` | readiness — DB reachable; 503 otherwise |
 
@@ -34,8 +35,35 @@ docker-compose.yml   app + PostgreSQL for local development
 .github/workflows/   CI: lint | iac  ->  test  ->  image (push to GHCR on main)
 infra/aws/           Terraform: VPC, 2 public subnets in 2 AZs, ALB, ASG, DB instance
 k8s/                 Kubernetes manifests + up.sh for a 3-node minikube cluster
-docs/                product definition, runbook, architecture diagram
+tools/               failover_probe.py + failover_chart.py: measure and chart a drill
+docs/                product definition, runbook, architecture diagram, drill charts
 ```
+
+## Proven, not asserted: failover drills
+
+Every drill was measured with `tools/failover_probe.py` (one request every 100-250 ms,
+records which backend answered) and drawn with `tools/failover_chart.py`.
+
+| Drill | Requests | Failed | Longest gap |
+|---|---|---|---|
+| AWS: hard-terminate one app instance (EC2 API) | 1,301 | 15 (1.2%), all within 7 s | 2.3 s |
+| AWS: planned removal through the ASG | 464 | 0 | — |
+| AWS: stop the database instance for 3 min (`/healthz`) | 840 | 0 — no app instance replaced | — |
+| Kubernetes: `kubectl drain` a worker (with preStop) | 749 | 0 | 0.1 s |
+| Kubernetes: crash a node (`docker stop`) | 1,048 | 27 (2.6%) over 51 s | 12 s |
+| Kubernetes: `rollout undo` and roll forward | 1,097 | 0 | 0.1 s |
+
+![AWS failover, zoomed](docs/drills/aws-failover-zoom.png)
+![Kubernetes node drain](docs/drills/k8s-drain2.png)
+
+More: [planned removal](docs/drills/aws-graceful.png) ·
+[database outage](docs/drills/aws-db-drill2-healthz.png) ·
+[node crash](docs/drills/k8s-node-crash.png) · [rollback](docs/drills/k8s-rollout.png).
+
+Three of these drills changed the code: the ALB now health-checks `/healthz` (with
+`/readyz` a database outage made the ASG replace healthy instances), pods have a 5 s
+`preStop` pause (the first drain lost one request) and the spread constraint is enforced
+per revision (a rollout once left two replicas on one node).
 
 ## Run it locally (Docker only)
 
@@ -98,7 +126,7 @@ terraform apply tf.plan
 curl "$(terraform output -raw app_url)/readyz"    # ~3-4 minutes after apply while instances boot
 ```
 
-Creates: VPC with two public subnets in two AZs, an ALB with a `/readyz` health check, an
+Creates: VPC with two public subnets in two AZs, an ALB with a `/healthz` health check, an
 Auto Scaling group of two `t3.micro` app instances (one per AZ), one `t3.micro` PostgreSQL
 instance, and security groups that only allow internet → ALB → app → DB.
 
@@ -111,7 +139,7 @@ Prerequisites: Docker, minikube ≥ 1.33, kubectl.
 ```bash
 bash k8s/up.sh ghcr.io/socialmediauser1/lunchline:sha-<commit>
 kubectl -n lunchline get pods -o wide            # 3 app pods, one per node
-minikube service lunchline -n lunchline -p lunchline --url
+minikube service lunchline -n lunchline -p lunchline --url   # keep it open; prints the URL
 kubectl -n lunchline logs -l app=lunchline -f    # logs of all app pods
 minikube delete -p lunchline                     # tear down
 ```

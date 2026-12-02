@@ -72,8 +72,10 @@ spec:
             periodSeconds: 5
             timeoutSeconds: 3
             failureThreshold: 2
-          # See docs/writeup: measured ~2m CPU / ~55Mi idle. Requests reserve that plus
-          # headroom for the lunch-time burst; limits stop one pod from starving its node.
+          # Measured (kubectl top): 41-43Mi at all loads; ~100m CPU per pod at 174 req/s
+          # over 3 pods (16 concurrent clients). Requests = what a pod needs at a normal
+          # lunch peak (memory x2 for headroom); limits ~5-6x that, so a runaway pod is
+          # throttled / OOM-killed before it starves its node.
           resources:
             requests: { cpu: 50m, memory: 96Mi }
             limits: { cpu: 500m, memory: 256Mi }
