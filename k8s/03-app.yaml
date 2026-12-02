@@ -77,6 +77,13 @@ spec:
           resources:
             requests: { cpu: 50m, memory: 96Mi }
             limits: { cpu: 500m, memory: 256Mi }
+          # Keep serving for 5 s after the pod is marked for deletion: endpoint removal
+          # reaches every node's kube-proxy asynchronously, and without this pause the
+          # drain drill lost a request that was routed to a pod already shutting down.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
