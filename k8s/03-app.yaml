@@ -1,0 +1,105 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lunchline
+  namespace: lunchline
+  labels:
+    app: lunchline
+spec:
+  # Three replicas over three nodes: losing any one node still leaves two serving.
+  replicas: 3
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0 # never drop below 3 ready pods during a rollout
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: lunchline
+  template:
+    metadata:
+      labels:
+        app: lunchline
+    spec:
+      # Put replicas on different nodes, otherwise one node failure could take them all.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: lunchline
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+      containers:
+        - name: app
+          # Pushed to GHCR by CI from main; roll a specific build with
+          # `kubectl -n lunchline set image deployment/lunchline app=ghcr.io/socialmediauser1/lunchline:sha-<commit>`.
+          image: ghcr.io/socialmediauser1/lunchline:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: lunchline-config
+            - secretRef:
+                name: lunchline-db
+          env:
+            - name: INSTANCE_NAME
+              valueFrom:
+                fieldRef: { fieldPath: metadata.name }
+          # Liveness only asks "is the process alive?" - a database outage must not
+          # make Kubernetes restart every app pod.
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          # Readiness includes the database: no traffic to a pod that cannot serve orders.
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          # See docs/writeup: measured ~2m CPU / ~55Mi idle. Requests reserve that plus
+          # headroom for the lunch-time burst; limits stop one pod from starving its node.
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lunchline
+  namespace: lunchline
+spec:
+  type: NodePort
+  selector:
+    app: lunchline
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      nodePort: 30080
+---
+# Lets `kubectl drain` evict only one app pod at a time.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: lunchline
+  namespace: lunchline
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: lunchline
