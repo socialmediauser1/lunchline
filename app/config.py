@@ -22,6 +22,8 @@ class Settings:
     pickup_slots: list[str] = field(
         default_factory=lambda: _list("PICKUP_SLOTS", "12:00,12:15,12:30,12:45,13:00,13:15,13:30")
     )
+    # Meals the kitchen can prepare for one pickup time on one day.
+    slot_capacity: int = field(default_factory=lambda: int(os.getenv("SLOT_CAPACITY", "40")))
     log_level: str = field(default_factory=lambda: os.getenv("LOG_LEVEL", "INFO").upper())
     # On EC2 the user data passes the instance id and AZ; in Kubernetes the pod name is the hostname.
     instance_name: str = field(default_factory=lambda: os.getenv("INSTANCE_NAME") or socket.gethostname())

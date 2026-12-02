@@ -74,6 +74,12 @@ variable "pickup_slots" {
   default     = "12:00,12:15,12:30,12:45,13:00,13:15,13:30"
 }
 
+variable "slot_capacity" {
+  description = "Meals the kitchen can prepare per pickup slot per day (SLOT_CAPACITY)."
+  type        = number
+  default     = 40
+}
+
 variable "admin_cidrs" {
   description = "CIDRs allowed to SSH to instances (e.g. [\"203.0.113.7/32\"]). Empty = no SSH at all."
   type        = list(string)
