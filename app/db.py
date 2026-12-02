@@ -24,7 +24,7 @@ _schema_ready = False
 def open_pool() -> None:
     global _pool
     # wait=False: start serving /healthz even while the database is still down.
-    _pool = ConnectionPool(settings.conninfo, min_size=1, max_size=5, timeout=5, open=False)
+    _pool = ConnectionPool(settings.conninfo, min_size=1, max_size=5, timeout=3, open=False)
     _pool.open(wait=False)
 
 

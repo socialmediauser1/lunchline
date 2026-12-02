@@ -8,9 +8,11 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import psycopg
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from psycopg_pool import PoolTimeout
 
 from app import db
 from app.config import settings
@@ -44,6 +46,19 @@ async def served_by(request: Request, call_next):
     response = await call_next(request)
     response.headers["X-Served-By"] = settings.instance_name
     return response
+
+
+@app.exception_handler(PoolTimeout)
+@app.exception_handler(psycopg.OperationalError)
+async def database_unavailable(_: Request, exc: Exception):
+    # Without this a database outage surfaced as a bare 500 after a 5 s hang.
+    # 503 + Retry-After tells clients (and people) it is temporary.
+    log.error("database unavailable: %s", exc)
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "orders are temporarily unavailable, please try again in a moment"},
+        headers={"Retry-After": "5", "X-Served-By": settings.instance_name},
+    )
 
 
 @app.get("/healthz")

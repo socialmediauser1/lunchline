@@ -4,6 +4,7 @@ from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
+from psycopg_pool import PoolTimeout
 
 from app import db, main
 from app.main import app
@@ -68,6 +69,16 @@ def test_pickup_slot_must_exist(client):
 
 def test_unknown_order_is_404(client):
     assert client.get("/api/orders/999999").status_code == 404
+
+
+def test_database_outage_is_503_not_500(client, monkeypatch):
+    def unavailable(*_):
+        raise PoolTimeout("couldn't get a connection after 3.00 sec")
+
+    monkeypatch.setattr(db, "get_order", unavailable)
+    r = client.get("/api/orders/1")
+    assert r.status_code == 503
+    assert r.headers["Retry-After"] == "5"
 
 
 def test_full_pickup_slot_is_rejected(client, monkeypatch):
