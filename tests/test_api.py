@@ -1,0 +1,57 @@
+"""API tests. They run against a real PostgreSQL (a service container in CI, compose locally)."""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(app) as c:
+        yield c
+
+
+def test_healthz_does_not_need_the_database(client):
+    r = client.get("/healthz")
+    assert r.status_code == 200
+    assert r.json()["status"] == "ok"
+    assert "X-Served-By" in r.headers
+
+
+def test_readyz_when_database_is_up(client):
+    r = client.get("/readyz")
+    assert r.status_code == 200
+    assert r.json()["status"] == "ready"
+
+
+def test_menu_lists_items_and_slots(client):
+    body = client.get("/api/menu").json()
+    assert "borscht" in body["items"]
+    assert "12:30" in body["pickup_slots"]
+
+
+def test_place_and_fetch_order(client):
+    r = client.post("/api/orders", json={"student_id": "s2024017", "item": "borscht", "pickup_slot": "12:30"})
+    assert r.status_code == 201
+    order = r.json()
+    assert order["status"] == "placed"
+    assert r.headers["Location"] == f"/api/orders/{order['id']}"
+
+    fetched = client.get(f"/api/orders/{order['id']}")
+    assert fetched.status_code == 200
+    assert fetched.json()["item"] == "borscht"
+
+
+def test_item_must_be_on_the_menu(client):
+    r = client.post("/api/orders", json={"student_id": "s2024017", "item": "pizza", "pickup_slot": "12:30"})
+    assert r.status_code == 422
+
+
+def test_pickup_slot_must_exist(client):
+    r = client.post("/api/orders", json={"student_id": "s2024017", "item": "borscht", "pickup_slot": "03:00"})
+    assert r.status_code == 422
+
+
+def test_unknown_order_is_404(client):
+    assert client.get("/api/orders/999999").status_code == 404
