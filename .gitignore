@@ -19,3 +19,4 @@ k8s/secret.yaml
 !*.tfvars.example
 *.tfplan
 crash.log
+*.plan
